@@ -1,0 +1,35 @@
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #182327;
+  background: #f7f9f8;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; width: 360px; min-height: 440px; }
+main { padding: 20px; }
+header { display: flex; align-items: center; gap: 11px; margin-bottom: 20px; }
+.brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: #d9f2e5; color: #08794e; font-weight: 800; }
+.eyebrow { margin: 0 0 3px; color: #638076; font-size: 10px; font-weight: 750; letter-spacing: .12em; }
+h1 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
+.status-card { display: flex; align-items: center; gap: 12px; border: 1px solid #e2e9e5; background: #fff; border-radius: 14px; padding: 14px; }
+.status-dot { width: 10px; height: 10px; flex: 0 0 auto; border-radius: 50%; background: #a6b3ad; }
+.status-dot.on { background: #16a36a; box-shadow: 0 0 0 4px #e2f5eb; }
+.status-copy { display: grid; gap: 3px; }
+.status-copy strong { font-size: 13px; }
+.status-copy span, .privacy-note, .empty, footer { color: #6b7975; font-size: 11px; line-height: 1.45; }
+.primary { width: 100%; margin-top: 12px; border: 0; border-radius: 10px; padding: 12px; color: #fff; background: #08794e; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.primary:hover { background: #066942; }
+.primary:disabled { opacity: .6; cursor: wait; }
+.privacy-note { margin: 9px 2px 18px; }
+.error { margin: 0 0 14px; color: #a33232; font-size: 12px; }
+.activity { border-top: 1px solid #e5ebe7; padding-top: 15px; }
+.section-title { display: flex; align-items: center; justify-content: space-between; }
+h2 { margin: 0; font-size: 13px; }
+.section-title span { color: #71817b; font-size: 11px; }
+ul { display: grid; gap: 9px; padding: 0; margin: 13px 0 0; list-style: none; }
+li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+li b { color: #65736e; font-weight: 600; }
+.empty { margin-top: 12px; }
+footer { margin-top: 18px; text-align: center; }
