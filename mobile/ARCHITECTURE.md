@@ -14,8 +14,7 @@ flowchart LR
   SDK --> Rules[On-device checks and cache]
   SDK --> API[FastAPI analysis API]
   API --> Analyze[Message + URL analysis]
-  Analyze --> Intel[Threat-intelligence feeds]
-  Analyze --> DB[(PostgreSQL: minimal metadata)]
+  Analyze --> Intel[Optional threat-intelligence feeds]
   API --> SDK
   SDK --> Result[Risk, evidence, recommendation]
   Result --> App
@@ -32,20 +31,20 @@ flowchart LR
 
 1. User taps **Share** in a messaging/mail app and selects the checker, or pastes text into the app.
 2. The app displays the exact text and links that will be checked. Let the user remove private details or cancel.
-3. On confirmation, the SDK applies size limits and local checks, then sends only the confirmed text/URLs over HTTPS. For a privacy-first MVP, offer URL-only checking as the default and make message-text analysis an explicit choice.
+3. On confirmation, the SDK applies size limits and local checks, then sends only the confirmed URL over HTTPS using `POST /v1/analyze-link`. Message-text analysis is a future API feature and must be a separate, explicit consent choice.
 4. The backend combines deterministic rules, reputation feeds, domain analysis, and optional ML. It returns risk, confidence, evidence, and recommended next steps.
 5. The app explains the result and provides actions such as copy/report. Do not open a link automatically.
 
 ## Platform constraints
 
 - Android Sharesheet gives the app only content another app explicitly shares; it does not grant general access to private conversations.
-- Do not request SMS, notification-listener, accessibility, or mail-account permissions for this MVP. These permissions are unnecessary for the opt-in share flow and would increase privacy risk.
+- Do not request SMS, notification-listener, accessibility, or mail-account permissions for the opt-in share flow. These permissions are unnecessary for user-shared content and would increase privacy risk.
 - iOS can support a companion app and Share Extension for user-selected content, but it needs a separate Swift implementation and extension-specific memory/network constraints. The Kotlin SDK does not run on iOS; share the API contract and test vectors across platforms instead.
 - A mobile library cannot be embedded into WhatsApp, Gmail, or another third-party app without that app developer's cooperation. A user-facing checker app can still accept content through the OS share flow.
 
 ## API contract
 
-Use one versioned endpoint, for example `POST /v1/analyze`, with an explicit input mode (`url`, `message`, or `message_and_urls`), bounded payload size, and optional request ID. Return the same verdict schema as the Chrome extension: verdict, score, confidence, evidence codes, recommendation, timestamp, and expiry. Treat network errors and insufficient evidence as `unknown`; do not label them safe.
+Use versioned endpoints with bounded payloads. `POST /v1/analyze-link` accepts a single explicit HTTP/HTTPS URL and provider opt-ins; `POST /v1/analyze-browser-session` accepts the browser's aggregated request metadata. Both return the same verdict schema. Message-text analysis is not implemented by these endpoints. Treat network errors and insufficient evidence as `unknown`; do not label them safe.
 
 ## Security and privacy
 
@@ -67,10 +66,6 @@ mobile/
   ios-share-extension/ # later, separate Swift implementation
 ```
 
-## Delivery sequence
+## Implementation scope
 
-1. **MVP:** Android paste/share flow, review screen, URL-only analysis, and explainable result.
-2. Add opt-in message-text analysis and local rule checks, with redaction controls.
-3. Package SDK and integration sample for partner apps.
-4. Build the iOS app and Share Extension against the same API contract.
-
+The complete mobile product includes the Android app, share flow, Kotlin SDK and partner sample, plus an iOS app/share extension implemented in Swift against the shared API contract. Both platforms provide URL-only and explicit message-text analysis, redaction controls, explainable results, and user-controlled local history.
