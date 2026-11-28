@@ -113,6 +113,7 @@ Example response:
 - Redact domains and user-linked identifiers from logs where possible. Use short retention, a clear local clear-data action, and no analytics that record browsing activity.
 - Keep backend and provider secrets server-side. Use TLS, short-lived client credentials, request limits, and provider-specific quotas.
 - Preserve Chrome's certificate validation. A benign result is not a guarantee, and HTTPS does not prove that a page or sender is legitimate.
+- Optional dashboard history sync records completed top-level HTTP(S) visits only after the user turns it on. The extension creates a per-device random bearer key, stored in `chrome.storage.local`; the user copies it into the dashboard to read or delete this device's history. Saved URLs preserve the path but blank query values and remove fragments; records expire after 90 days. Request metadata and subresource URLs are not added to this history.
 
 ## Suggested code layout
 

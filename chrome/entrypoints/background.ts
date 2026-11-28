@@ -99,6 +99,27 @@ function collectRedirect(details: chrome.webRequest.WebRedirectionResponseDetail
   summary.lastUpdated = Date.now();
 }
 
+async function syncCompletedVisit(details: chrome.webRequest.WebRequestDetails): Promise<void> {
+  if (details.tabId < 0 || details.type !== 'main_frame' || !/^https?:\/\//i.test(details.url)) return;
+  const { dashboardSyncEnabled = false, historySyncKey = '' } = await chrome.storage.local.get([
+    'dashboardSyncEnabled',
+    'historySyncKey',
+  ]);
+  if (!dashboardSyncEnabled || !historySyncKey) return;
+  try {
+    await fetch(`${API_BASE_URL}/v1/history`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${historySyncKey}`,
+      },
+      body: JSON.stringify({ url: details.url }),
+    });
+  } catch {
+    // A failed sync should not interrupt page loading or browser monitoring.
+  }
+}
+
 function collectTls(details: TlsResponseDetails): void {
   if (details.tabId < 0 || details.type !== 'main_frame' || !details.securityInfo) return;
   const state = details.securityInfo.state;
@@ -121,6 +142,10 @@ function startMonitoring(): void {
   chrome.webRequest.onBeforeRedirect.addListener(collectRedirect, {
     urls: ['http://*/*', 'https://*/*'],
   });
+  chrome.webRequest.onCompleted.addListener(syncCompletedVisit, {
+    urls: ['http://*/*', 'https://*/*'],
+    types: ['main_frame'],
+  });
   try {
     chrome.webRequest.onHeadersReceived.addListener(
       collectTls,
@@ -139,6 +164,7 @@ function stopMonitoring(): void {
   if (!monitoring) return;
   chrome.webRequest.onBeforeRequest.removeListener(collectRequest);
   chrome.webRequest.onBeforeRedirect.removeListener(collectRedirect);
+  chrome.webRequest.onCompleted.removeListener(syncCompletedVisit);
   if (tlsMonitoring) chrome.webRequest.onHeadersReceived.removeListener(collectTls);
   tlsMonitoring = false;
   summaries.clear();
@@ -146,13 +172,17 @@ function stopMonitoring(): void {
 }
 
 async function refreshMonitoring(): Promise<void> {
-  const { monitoringEnabled = false } = await chrome.storage.local.get('monitoringEnabled');
-  const hasAccess = await chrome.permissions.contains({
-    permissions: ['webRequest', 'scripting'],
+  const { monitoringEnabled = false, dashboardSyncEnabled = false } = await chrome.storage.local.get([
+    'monitoringEnabled',
+    'dashboardSyncEnabled',
+  ]);
+  const hasRequestAccess = await chrome.permissions.contains({
+    permissions: ['webRequest'],
     origins: ['http://*/*', 'https://*/*'],
   });
+  const hasScriptAccess = await chrome.permissions.contains({ permissions: ['scripting'] });
 
-  if (monitoringEnabled && hasAccess) startMonitoring();
+  if (hasRequestAccess && ((monitoringEnabled && hasScriptAccess) || dashboardSyncEnabled)) startMonitoring();
   else stopMonitoring();
 }
 
@@ -161,7 +191,7 @@ export default defineBackground(() => {
   chrome.permissions.onAdded.addListener(() => void refreshMonitoring());
   chrome.permissions.onRemoved.addListener(() => void refreshMonitoring());
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.monitoringEnabled) void refreshMonitoring();
+    if (area === 'local' && (changes.monitoringEnabled || changes.dashboardSyncEnabled)) void refreshMonitoring();
   });
   chrome.tabs.onRemoved.addListener((tabId) => summaries.delete(tabId));
 

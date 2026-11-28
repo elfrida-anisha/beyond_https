@@ -5,7 +5,8 @@ import asyncio
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 
@@ -15,8 +16,10 @@ from app.providers.google_safe_browsing import check_url as check_google_safe_br
 from app.providers.groq_explainer import explain_findings
 from app.providers.rdap import check_domain_age
 from app.providers.urlvet import analyze_url as analyze_urlvet
-from app.schemas import AnalyzeLinkRequest, BrowserSessionRequest, BrowserSessionResponse, Signal, Source
+from app.schemas import AnalyzeLinkRequest, BrowserSessionRequest, BrowserSessionResponse, HistoryVisitRequest, Signal, Source
 from app.analyzer import verify_link
+from app.dashboard import DASHBOARD_HTML
+from app.history_store import clear_visits, clean_visit_url, list_visits, owner_hash, save_visit
 
 load_dotenv()
 
@@ -42,6 +45,58 @@ app.add_middleware(
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard() -> str:
+    return DASHBOARD_HTML
+
+
+@app.get("/v1/config")
+def public_config() -> dict[str, bool]:
+    return {"history_storage_configured": bool(os.environ.get("POSTGRES_URL") or os.environ.get("DATABASE_URL"))}
+
+
+def _history_owner(authorization: str | None) -> str:
+    try:
+        return owner_hash(authorization)
+    except ValueError as error:
+        raise HTTPException(status_code=401, detail=str(error)) from error
+
+
+@app.post("/v1/history")
+def add_history_visit(
+    payload: HistoryVisitRequest,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> dict[str, object]:
+    device_hash = _history_owner(authorization)
+    safe_url, host = clean_visit_url(payload.url)
+    try:
+        visit = save_visit(device_hash, safe_url, host)
+    except OverflowError as error:
+        raise HTTPException(status_code=429, detail=str(error)) from error
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="History storage is unavailable. Configure Postgres and apply the history migration.") from error
+    return {"visit": visit}
+
+
+@app.get("/v1/history")
+def get_history(authorization: str | None = Header(default=None, alias="Authorization")) -> dict[str, object]:
+    device_hash = _history_owner(authorization)
+    try:
+        visits = list_visits(device_hash)
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="History storage is unavailable. Configure Postgres and apply the history migration.") from error
+    return {"visits": visits}
+
+
+@app.delete("/v1/history")
+def delete_history(authorization: str | None = Header(default=None, alias="Authorization")) -> dict[str, int]:
+    device_hash = _history_owner(authorization)
+    try:
+        return {"deleted": clear_visits(device_hash)}
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="History storage is unavailable. Configure Postgres and apply the history migration.") from error
 
 
 @app.post("/v1/analyze-browser-session", response_model=BrowserSessionResponse)

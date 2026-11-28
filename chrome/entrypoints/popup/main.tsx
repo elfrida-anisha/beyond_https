@@ -27,10 +27,16 @@ function Popup() {
   const [busy, setBusy] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
+  const [dashboardSyncEnabled, setDashboardSyncEnabled] = useState(false);
+  const [historySyncKey, setHistorySyncKey] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
 
   async function refresh() {
     const current = await chrome.runtime.sendMessage({ type: 'GET_MONITOR_STATUS' }) as MonitorStatus;
     setStatus(current);
+    const syncSettings = await chrome.storage.local.get(['dashboardSyncEnabled', 'historySyncKey']);
+    setDashboardSyncEnabled(syncSettings.dashboardSyncEnabled === true);
+    setHistorySyncKey(typeof syncSettings.historySyncKey === 'string' ? syncSettings.historySyncKey : '');
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id !== undefined) {
       const currentSummary = await chrome.runtime.sendMessage({ type: 'GET_TAB_SUMMARY', tabId: tab.id }) as TabSummary;
@@ -39,6 +45,49 @@ function Popup() {
   }
 
   useEffect(() => { void refresh(); }, []);
+
+  function createSyncKey(): string {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return `beyond_${btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  }
+
+  async function toggleDashboardSync() {
+    setSyncBusy(true);
+    setError('');
+    try {
+      if (dashboardSyncEnabled) {
+        await chrome.storage.local.set({ dashboardSyncEnabled: false });
+      } else {
+        const granted = await chrome.permissions.request({
+          permissions: ['webRequest'],
+          origins: ['http://*/*', 'https://*/*'],
+        });
+        if (!granted) {
+          setError('Site access was not granted, so visit syncing remains off.');
+          return;
+        }
+        const key = historySyncKey || createSyncKey();
+        await chrome.storage.local.set({ dashboardSyncEnabled: true, historySyncKey: key });
+      }
+      await refresh();
+    } catch {
+      setError('Could not update dashboard history sync. Check the extension permissions and retry.');
+    } finally {
+      setSyncBusy(false);
+    }
+  }
+
+  async function copyHistoryKey() {
+    if (!historySyncKey) return;
+    try {
+      await navigator.clipboard.writeText(historySyncKey);
+      setError('Dashboard sync key copied. Paste it into the dashboard to unlock this browser history.');
+    } catch {
+      setError('Could not copy the sync key.');
+    }
+  }
 
   async function toggleMonitoring() {
     setBusy(true);
@@ -86,7 +135,7 @@ function Popup() {
       if ('error' in result) setError(result.error);
       else setAnalysis(result);
     } catch {
-      setError('Could not reach the local analysis API. Start the backend and retry.');
+      setError('Could not reach the configured analysis API. Check its URL and retry.');
     } finally {
       setAnalyzing(false);
     }
@@ -111,7 +160,7 @@ function Popup() {
       if ('error' in result) setError(result.error);
       else setAnalysis(result);
     } catch {
-      setError('Could not reach the local analysis API. Start the backend and retry.');
+      setError('Could not reach the configured analysis API. Check its URL and retry.');
     } finally {
       setAnalyzing(false);
     }
@@ -137,6 +186,18 @@ function Popup() {
       </button>
       <p className="privacy-note">Collects request destinations only. Does not read request bodies or message content.</p>
       {error && <p className="error" role="alert">{error}</p>}
+
+      <section className="dashboard-sync">
+        <div className="section-title"><h2>Dashboard history</h2><span>{dashboardSyncEnabled ? 'Sync on' : 'Sync off'}</span></div>
+        <p className="privacy-note">Sync completed page visits to your private dashboard. Query values and fragments are removed before storage.</p>
+        <button className="secondary" onClick={() => void toggleDashboardSync()} disabled={syncBusy}>
+          {syncBusy ? 'Updating...' : dashboardSyncEnabled ? 'Turn off visit sync' : 'Sync visits to dashboard'}
+        </button>
+        {historySyncKey && <div className="sync-actions">
+          <button className="secondary" onClick={() => void copyHistoryKey()}>Copy dashboard sync key</button>
+          <button className="secondary" onClick={() => void chrome.tabs.create({ url: 'https://beyond-https.vercel.app/' })}>Open dashboard</button>
+        </div>}
+      </section>
 
       <section className="activity">
         <div className="section-title"><h2>Current tab</h2><span>{summary.requestCount} requests</span></div>

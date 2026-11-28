@@ -9,6 +9,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+!.env.production
 urlvet/
 urlvet-src/
 urlvet-wsl/

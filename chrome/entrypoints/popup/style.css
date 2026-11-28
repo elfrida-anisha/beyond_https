@@ -29,6 +29,11 @@ h1 { margin: 0; font-size: 17px; letter-spacing: -.02em; }
 .privacy-note { margin: 9px 2px 18px; }
 .error { margin: 0 0 14px; color: #a33232; font-size: 12px; }
 .activity { border-top: 1px solid #e5ebe7; padding-top: 15px; }
+.dashboard-sync { margin: 2px 0 16px; padding: 13px; border: 1px solid #dce8e1; border-radius: 12px; background: #f0f8f3; }
+.dashboard-sync .privacy-note { margin: 7px 1px 3px; }
+.dashboard-sync .secondary { margin-top: 8px; }
+.sync-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.sync-actions .secondary { padding: 8px 5px; font-size: 10px; }
 .section-title { display: flex; align-items: center; justify-content: space-between; }
 h2 { margin: 0; font-size: 13px; }
 .section-title span { color: #71817b; font-size: 11px; }

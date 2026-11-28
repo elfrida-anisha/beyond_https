@@ -110,6 +110,15 @@ class AnalyzeLinkRequest(StrictModel):
         return urlunsplit((parts.scheme.lower(), authority, parts.path or "/", parts.query, ""))
 
 
+class HistoryVisitRequest(StrictModel):
+    url: str = Field(min_length=8, max_length=2048)
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str) -> str:
+        return AnalyzeLinkRequest(url=value).url
+
+
 class Signal(StrictModel):
     code: str = Field(max_length=64)
     summary: str = Field(max_length=300)

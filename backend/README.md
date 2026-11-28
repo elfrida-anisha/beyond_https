@@ -4,11 +4,13 @@ Development server for the browser-session and explicit link-analysis endpoints.
 
 ## Deploy to Vercel
 
-This folder is the Vercel project root. Import the repository and set **Root Directory** to `backend`. Vercel detects the FastAPI application exported as `app` from `index.py`; dependencies are installed from `requirements.txt`. After deployment, verify `/health` and `/docs` on the assigned `*.vercel.app` domain.
+This folder is the Vercel project root. Import the repository and set **Root Directory** to `backend`. Vercel detects the FastAPI application exported as `app` from `index.py`; dependencies are installed from `requirements.txt`. After deployment, the dashboard is at `/`, and the API docs are at `/docs` on the assigned `*.vercel.app` domain.
+
+For persistent visit history, install a Postgres integration such as Neon or Supabase from the Vercel Marketplace, connect it to this project, and ensure `POSTGRES_URL` is present in the Vercel environment. Run [`migrations/001_visit_history.sql`](migrations/001_visit_history.sql) once in the database SQL editor. History stores a SHA-256 hash of the extension's random sync key, page URLs with query values removed, and timestamps; it retains 90 days and the dashboard key is required to read or clear it. No account is created. Sync is off until the user enables it in the extension.
 
 Add provider credentials as Vercel environment variables from `.env.example` (do not upload `.env`). Set `CHROME_EXTENSION_ID` to the stable Chrome extension ID when available. The extension must be built separately with `WXT_API_BASE_URL` set to the deployed API origin; copy `chrome/.env.example` to `chrome/.env.local`, edit the URL, and run `npm run build` in `chrome/`.
 
-The current API has no client authentication or distributed rate limiting, so treat this as a demo deployment and monitor usage. Do not enable `URLVET_API_BASE_URL` with a localhost address on Vercel: the scanner must be separately hosted at a reachable HTTPS address. Keep provider keys server-side.
+The link-analysis endpoints have no client authentication or distributed rate limiting, so treat this as a demo deployment and monitor usage. History operations require the unguessable per-device sync key and are capped at 2,000 writes per key per day. Do not enable `URLVET_API_BASE_URL` with a localhost address on Vercel: the scanner must be separately hosted at a reachable HTTPS address. Keep provider keys server-side.
 
 From this directory, create and activate a virtual environment, install `requirements.txt`, then run:
 
