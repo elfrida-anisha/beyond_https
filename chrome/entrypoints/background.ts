@@ -396,15 +396,6 @@ async function autoAnalyzeTab(tabId: number, url: string): Promise<void> {
     const canonicalDomain = data.signals.some((signal) => signal.code === 'verified_canonical_domain');
     updateBadge(tabId, data.verdict, data.risk_score, canonicalDomain);
 
-    if (data.verdict === 'high' && !bypassedHosts.has(host)) {
-      const signalSummaries = data.signals.map((s) => s.summary);
-      const warningUrl = chrome.runtime.getURL(
-        `warning.html?url=${encodeURIComponent(url)}&score=${data.risk_score}&signals=${encodeURIComponent(JSON.stringify(signalSummaries))}`
-      );
-      void chrome.tabs.update(tabId, { url: warningUrl });
-      return;
-    }
-
     const { [DISMISSED_TOAST_HOSTS_KEY]: dismissedToastHosts = [] } = await chrome.storage.session.get({
       [DISMISSED_TOAST_HOSTS_KEY]: [],
     });
