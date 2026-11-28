@@ -48,6 +48,10 @@ SENSITIVE_AUTH_KEYWORDS: set[str] = {
     "update", "auth", "portal", "support", "kyc", "credential", "password",
 }
 
+FINANCIAL_ACCESS_KEYWORDS: set[str] = {
+    "atm", "bank", "banking", "card", "credit", "debit", "netbanking", "upi",
+}
+
 IDENTITY_PROVIDER_HOSTS: tuple[str, ...] = (
     "login.microsoftonline.com",
     "accounts.google.com",
@@ -176,12 +180,13 @@ def verify_request_metadata(payload: BrowserSessionRequest) -> list[Signal]:
     is_free_hosting = any(payload.top_level_host.endswith(f".{platform}") for platform in FREE_HOSTING_PLATFORMS)
     has_auth_keyword = any(kw in payload.top_level_host.lower() for kw in SENSITIVE_AUTH_KEYWORDS)
     has_brand_keyword = any(brand in payload.top_level_host.lower() for brand in BRANDS)
+    has_financial_keyword = any(kw in payload.top_level_host.lower() for kw in FINANCIAL_ACCESS_KEYWORDS)
     has_passwords = bool(payload.page_forms and payload.page_forms.password_form_count > 0)
-    if is_free_hosting and (has_auth_keyword or has_brand_keyword or has_passwords):
+    if is_free_hosting and (has_auth_keyword or has_brand_keyword or has_financial_keyword or has_passwords):
         signals.append(Signal(
             code="free_host_credential_trap",
-            summary="The page is hosted on a free/shared application platform while asking for credentials or using authentication terms.",
-            points=35,
+            summary="The page is hosted on a free/shared platform and uses a bank brand, financial access term, authentication keyword, or password form. Treat it as high risk unless independently verified.",
+            points=60,
         ))
 
     is_canonical = not is_free_hosting and is_canonical_domain(payload.top_level_host)
@@ -311,11 +316,12 @@ def verify_link(url: str, host: str) -> list[Signal]:
     is_free_hosting = any(host.endswith(f".{platform}") for platform in FREE_HOSTING_PLATFORMS)
     has_auth_keyword = any(kw in host.lower() or kw in parsed.path.lower() for kw in SENSITIVE_AUTH_KEYWORDS)
     has_brand_keyword = any(brand in host.lower() for brand in BRANDS)
-    if is_free_hosting and (has_auth_keyword or has_brand_keyword):
+    has_financial_keyword = any(kw in host.lower() for kw in FINANCIAL_ACCESS_KEYWORDS)
+    if is_free_hosting and (has_auth_keyword or has_brand_keyword or has_financial_keyword):
         signals.append(Signal(
             code="free_host_credential_trap",
-            summary="The link is hosted on a free/shared hosting platform while using authentication keywords or brand identifiers.",
-            points=35,
+            summary="The link is hosted on a free/shared platform and uses a bank brand, financial access term, or authentication keyword. Treat it as high risk unless independently verified.",
+            points=60,
         ))
 
     is_canonical = not is_free_hosting and is_canonical_domain(host)
