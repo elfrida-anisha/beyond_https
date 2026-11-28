@@ -29,9 +29,8 @@ data class LinkAssessment(
 )
 
 object AnalysisApi {
-    // Local backend — same machine as the Chrome extension.
-    // Change to https://beyond-https.vercel.app for a deployed backend.
-    private const val API_BASE_URL = "http://10.0.2.2:8000"
+    // Deployed backend — Groq AI explanation is enabled when GROQ_API_KEY is set on Vercel.
+    private const val API_BASE_URL = "https://beyond-https.vercel.app"
 
     suspend fun analyze(url: String, options: AnalysisOptions): LinkAssessment =
         withContext(Dispatchers.IO) {

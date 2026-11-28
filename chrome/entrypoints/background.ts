@@ -23,6 +23,7 @@ interface TabSummary {
 
 const summaries = new Map<number, TabSummary>();
 const bypassedHosts = new Set<string>();
+const DISMISSED_TOAST_HOSTS_KEY = 'dismissedToastHosts';
 let monitoring = false;
 let tlsMonitoring = false;
 
@@ -241,6 +242,17 @@ export default defineBackground(() => {
       return false;
     }
 
+    if (message?.type === 'DISMISS_SITE_TOAST' && typeof message.host === 'string') {
+      void chrome.storage.session.get({ [DISMISSED_TOAST_HOSTS_KEY]: [] }).then((stored) => {
+        const hosts = stored[DISMISSED_TOAST_HOSTS_KEY] as string[];
+        if (!hosts.includes(message.host)) {
+          return chrome.storage.session.set({ [DISMISSED_TOAST_HOSTS_KEY]: [...hosts, message.host] });
+        }
+      });
+      sendResponse({ ok: true });
+      return false;
+    }
+
     if (message?.type === 'GET_MONITOR_STATUS') {
       void chrome.permissions.contains({
       permissions: ['webRequest', 'scripting'],
@@ -393,7 +405,12 @@ async function autoAnalyzeTab(tabId: number, url: string): Promise<void> {
       return;
     }
 
-    await showPageToast(tabId, host, data);
+    const { [DISMISSED_TOAST_HOSTS_KEY]: dismissedToastHosts = [] } = await chrome.storage.session.get({
+      [DISMISSED_TOAST_HOSTS_KEY]: [],
+    });
+    if (!(dismissedToastHosts as string[]).includes(host)) {
+      await showPageToast(tabId, host, data);
+    }
   } catch {
     // Keep browsing responsive if API is temporarily unavailable
   }
@@ -752,7 +769,10 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
           whyBtn.textContent = isOpen ? 'Hide AI Summary' : 'Why? AI Summary';
         });
 
-        closeBtn.addEventListener('click', dismiss);
+        closeBtn.addEventListener('click', () => {
+          chrome.runtime.sendMessage({ type: 'DISMISS_SITE_TOAST', host: siteHost });
+          dismiss();
+        });
 
         shadow.append(style, toast);
         document.documentElement.appendChild(container);

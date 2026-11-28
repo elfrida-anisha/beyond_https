@@ -23,10 +23,10 @@ async def explain_findings(
         "rule_findings": [signal.model_dump() for signal in signals],
         "reputation_sources": [source.model_dump() for source in sources],
     }
-    payload = {
+    payload: dict[str, object] = {
         "model": model,
         "temperature": 0.2,
-        "max_tokens": 180,
+        "max_tokens": 600,
         "messages": [
             {
                 "role": "system",
@@ -41,6 +41,9 @@ async def explain_findings(
             {"role": "user", "content": json.dumps(evidence, separators=(",", ":"))},
         ],
     }
+    if "gpt-oss" in model:
+        # Reasoning models spend completion tokens on thinking; cap effort so content isn't starved.
+        payload["reasoning_effort"] = "low"
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(8.0, connect=2.0)) as client:
             response = await client.post(
