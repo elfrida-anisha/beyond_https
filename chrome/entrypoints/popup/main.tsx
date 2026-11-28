@@ -23,6 +23,20 @@ function renderBoldSegments(text: string): React.ReactNode[] {
   );
 }
 
+function assessmentLabel(analysis: BrowserSessionAnalysisResponse): string {
+  if (analysis.verdict === 'high') return 'HIGH RISK DETECTED';
+  if (analysis.risk_score >= 35) return 'ELEVATED RISK · REVIEW';
+  const isCanonicalDomain = analysis.signals.some((signal) => signal.code === 'verified_canonical_domain');
+  if (analysis.verdict === 'low' && isCanonicalDomain) return 'RECOGNIZED DOMAIN · LOW RISK';
+  return analysis.verdict.toUpperCase();
+}
+
+function assessmentTone(analysis: BrowserSessionAnalysisResponse): string {
+  return analysis.verdict === 'high' || analysis.risk_score >= 35
+    ? 'high'
+    : analysis.verdict;
+}
+
 function Popup() {
   const [status, setStatus] = useState<MonitorStatus>({ monitoring: false, hasSiteAccess: false });
   const [summary, setSummary] = useState<TabSummary>({ requestCount: 0, domains: {}, crossHostPostCount: 0, redirects: [] });
@@ -260,8 +274,8 @@ function Popup() {
         {(includeUrlscan || includeGoogleSafeBrowsing || includeDomainAge || includeUrlvet || includeGroqExplanation) && <p className="privacy-note external-note">Checking the exact link sends its full URL, including path and query, to this backend. Google and url.vet receive the full URL when selected; url.vet may fetch the page during its live scan. urlscan and RDAP receive the hostname. Groq receives the hostname and findings only. These checks are optional.</p>}
       </section>
 
-      {analysis && <section className={`result result-${analysis.verdict}`}>
-        <div className="section-title"><h2>Assessment</h2><span>{analysis.verdict.toUpperCase()}</span></div>
+      {analysis && <section className={`result result-${assessmentTone(analysis)}`}>
+        <div className="section-title"><h2>Assessment</h2><span className={assessmentTone(analysis) === 'high' ? 'risk-red' : ''}>{assessmentLabel(analysis)}</span></div>
         <p className="score">Risk score {analysis.risk_score}/100 - {analysis.confidence} confidence</p>
         {analysis.signals.length > 0 ? <ul className="signals">{analysis.signals.map((signal) => <li key={signal.code}><span>{signal.summary}</span><b>{signal.points > 0 ? `+${signal.points}` : signal.points}</b></li>)}</ul> : <p className="empty">No rule matched this request pattern. That is not a guarantee that the page is safe.</p>}
         <div className="sources-list">

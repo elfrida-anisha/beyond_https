@@ -38,3 +38,12 @@ To start WXT development server with live reload:
 npm run dev
 ```
 WXT will automatically launch or reload Chrome with the unpacked extension loaded from `.output/chrome-mv3`.
+
+The production build uses `https://beyond-https.vercel.app` by default. For a production build in PowerShell, override any local env file with:
+
+```powershell
+$env:WXT_API_BASE_URL = 'https://beyond-https.vercel.app'
+npm run build
+```
+
+To test against a local backend, set `WXT_API_BASE_URL=http://127.0.0.1:8000` before building. A low-risk result is labeled as a recognized domain only when the API includes the `verified_canonical_domain` evidence signal; otherwise it remains a regular low-risk result.

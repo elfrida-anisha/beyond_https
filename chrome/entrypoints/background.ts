@@ -1,6 +1,6 @@
 import type { AnalyzeLinkRequest, BrowserSessionAnalysisRequest, BrowserSessionAnalysisResponse, PageFormMetadata } from '../src/shared/contracts';
 
-const API_BASE_URL = (import.meta.env.WXT_API_BASE_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
+const API_BASE_URL = (import.meta.env.WXT_API_BASE_URL || 'https://beyond-https.vercel.app').replace(/\/$/, '');
 
 interface DomainSummary {
   request_count: number;
@@ -33,17 +33,17 @@ interface TlsResponseDetails extends chrome.webRequest.WebResponseHeadersDetails
   };
 }
 
-function updateBadge(tabId: number, verdict: string, riskScore: number): void {
+function updateBadge(tabId: number, verdict: string, riskScore: number, canonicalDomain = false): void {
   if (tabId < 0) return;
   try {
-    if (verdict === 'high') {
+    if (verdict === 'high' || riskScore >= 35) {
       void chrome.action.setBadgeText({ tabId, text: `${riskScore}` });
       void chrome.action.setBadgeBackgroundColor({ tabId, color: '#dc2626' });
     } else if (verdict === 'caution') {
       void chrome.action.setBadgeText({ tabId, text: `${riskScore}` });
       void chrome.action.setBadgeBackgroundColor({ tabId, color: '#ea580c' });
     } else if (verdict === 'low') {
-      void chrome.action.setBadgeText({ tabId, text: 'OK' });
+      void chrome.action.setBadgeText({ tabId, text: canonicalDomain ? 'TOP' : 'OK' });
       void chrome.action.setBadgeBackgroundColor({ tabId, color: '#16a34a' });
     } else {
       void chrome.action.setBadgeText({ tabId, text: '?' });
@@ -196,18 +196,22 @@ function stopMonitoring(): void {
 }
 
 async function refreshMonitoring(): Promise<void> {
+  // monitoringEnabled defaults to true — auto-start on first install.
   const { monitoringEnabled = true, dashboardSyncEnabled = false } = await chrome.storage.local.get([
     'monitoringEnabled',
     'dashboardSyncEnabled',
   ]);
+  // Permissions are declared in manifest so contains() always returns true for a correctly-installed extension.
   const hasRequestAccess = await chrome.permissions.contains({
     permissions: ['webRequest'],
     origins: ['http://*/*', 'https://*/*'],
-  });
-  const hasScriptAccess = await chrome.permissions.contains({ permissions: ['scripting'] });
+  }).catch(() => false);
+  const hasScriptAccess = await chrome.permissions.contains({ permissions: ['scripting'] }).catch(() => false);
 
-  if (hasRequestAccess && ((monitoringEnabled && hasScriptAccess) || dashboardSyncEnabled)) startMonitoring();
-  else stopMonitoring();
+  if (hasRequestAccess && (monitoringEnabled || dashboardSyncEnabled)) startMonitoring();
+  else if (!hasRequestAccess) stopMonitoring();
+  // Keep monitoring running even if scripting is unavailable — webRequest data is still collected.
+  void hasScriptAccess; // used by autoAnalyzeTab inline try/catch
 }
 
 export default defineBackground(() => {
@@ -288,7 +292,7 @@ export default defineBackground(() => {
 async function autoAnalyzeTab(tabId: number, url: string): Promise<void> {
   const host = getHost(url);
   if (!host || host === 'localhost' || host === '127.0.0.1') return;
-  if (url.startsWith('chrome://') || url.startsWith('chrome-extension://')) return;
+  if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('about:')) return;
   if (bypassedHosts.has(host)) return;
 
   try {
@@ -377,7 +381,8 @@ async function autoAnalyzeTab(tabId: number, url: string): Promise<void> {
     if (!response.ok) return;
     const data = await response.json() as BrowserSessionAnalysisResponse;
     summary.lastAnalysis = data;
-    updateBadge(tabId, data.verdict, data.risk_score);
+    const canonicalDomain = data.signals.some((signal) => signal.code === 'verified_canonical_domain');
+    updateBadge(tabId, data.verdict, data.risk_score, canonicalDomain);
 
     if (data.verdict === 'high' && !bypassedHosts.has(host)) {
       const signalSummaries = data.signals.map((s) => s.summary);
@@ -403,7 +408,7 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
         data.verdict,
         data.risk_score,
         data.recommendation,
-        data.signals.map((s) => ({ summary: s.summary, points: s.points })),
+        data.signals.map((s) => ({ code: s.code, summary: s.summary, points: s.points })),
         data.ai_explanation ?? '',
       ],
       func: (
@@ -411,7 +416,7 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
         verdict: string,
         score: number,
         recommendation: string,
-        signals: Array<{ summary: string; points: number }>,
+        signals: Array<{ code: string; summary: string; points: number }>,
         aiExplanation: string,
       ) => {
         const existing = document.getElementById('beyond-https-toast-root');
@@ -422,13 +427,22 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
         const shadow = container.attachShadow({ mode: 'open' });
 
         const defaultTheme = { border: 'rgba(56, 189, 248, 0.35)', badge: '#38bdf8', label: 'NO THREATS FOUND', dot: '#38bdf8' };
+        const lowTheme = { border: 'rgba(0, 255, 178, 0.35)', badge: '#00ffb2', label: 'LOW RISK INDICATORS', dot: '#00ffb2' };
+        const highTheme = { border: 'rgba(244, 63, 94, 0.5)', badge: '#f43f5e', label: 'HIGH RISK DETECTED', dot: '#f43f5e' };
         const colors: Record<string, { border: string; badge: string; label: string; dot: string }> = {
-          low: { border: 'rgba(0, 255, 178, 0.35)', badge: '#00ffb2', label: 'VERIFIED / LOW RISK', dot: '#00ffb2' },
+          low: lowTheme,
           caution: { border: 'rgba(251, 191, 36, 0.45)', badge: '#fbbf24', label: 'CAUTION ADVISED', dot: '#fbbf24' },
-          high: { border: 'rgba(244, 63, 94, 0.5)', badge: '#f43f5e', label: 'HIGH RISK DETECTED', dot: '#f43f5e' },
+          high: highTheme,
           unknown: defaultTheme,
         };
-        const theme = colors[verdict] ?? defaultTheme;
+        const isCanonicalDomain = signals.some((signal) => signal.code === 'verified_canonical_domain');
+        const theme = verdict === 'high'
+          ? highTheme
+          : score >= 35
+            ? { ...highTheme, label: 'ELEVATED RISK · REVIEW' }
+            : verdict === 'low' && isCanonicalDomain
+              ? { ...lowTheme, label: 'RECOGNIZED DOMAIN · LOW OBSERVED RISK' }
+              : colors[verdict] ?? defaultTheme;
 
         const style = document.createElement('style');
         style.textContent = `
@@ -437,21 +451,21 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
             top: 20px;
             right: 20px;
             z-index: 2147483647;
-            width: 400px;
+            width: 460px;
             max-width: calc(100vw - 32px);
-            max-height: 84vh;
+            max-height: 88vh;
             overflow-y: auto;
-            background: rgba(14, 18, 26, 0.97);
-            backdrop-filter: blur(12px);
-            border: 1px solid ${theme.border};
-            border-radius: 14px;
-            padding: 16px 18px;
+            background: rgba(10, 14, 22, 0.98);
+            backdrop-filter: blur(16px);
+            border: 1.5px solid ${theme.border};
+            border-radius: 16px;
+            padding: 18px 20px;
             color: #f8fafc;
             font-family: ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-            transform: translateX(440px);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255,255,255,0.04);
+            transform: translateX(500px);
             opacity: 0;
-            transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+            transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.32s ease;
           }
           .toast.visible {
             transform: translateX(0);
@@ -462,67 +476,102 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
             align-items: center;
             justify-content: space-between;
             gap: 8px;
-            margin-bottom: 8px;
+            margin-bottom: 10px;
           }
           .title {
             display: flex;
             align-items: center;
             gap: 8px;
-            font-size: 12.5px;
+            font-size: 13px;
             font-weight: 800;
-            letter-spacing: 0.06em;
+            letter-spacing: 0.08em;
             color: ${theme.badge};
           }
           .dot {
-            width: 8px;
-            height: 8px;
+            width: 9px;
+            height: 9px;
             border-radius: 50%;
             background: ${theme.dot};
-            box-shadow: 0 0 8px ${theme.dot};
+            box-shadow: 0 0 10px ${theme.dot};
+            animation: pulse 2s ease-in-out infinite;
+          }
+          @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
           }
           .close {
-            background: transparent;
-            border: none;
+            background: rgba(255,255,255,0.06);
+            border: 1px solid rgba(255,255,255,0.1);
             color: #8b9bb4;
             cursor: pointer;
-            font-size: 18px;
+            font-size: 16px;
             line-height: 1;
-            padding: 0 4px;
+            padding: 2px 7px;
+            border-radius: 6px;
+            transition: background 0.15s, color 0.15s;
           }
-          .close:hover { color: #fff; }
+          .close:hover { color: #fff; background: rgba(255,255,255,0.12); }
           .host {
-            font-size: 14px;
+            font-size: 16px;
             font-weight: 700;
             color: #f8fafc;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            margin-bottom: 6px;
+            margin-bottom: 4px;
+          }
+          .score-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 10px;
+          }
+          .score-num {
+            font-size: 13px;
+            font-weight: 700;
+            color: ${theme.badge};
+            white-space: nowrap;
+          }
+          .score-track {
+            flex: 1;
+            height: 5px;
+            background: rgba(255,255,255,0.08);
+            border-radius: 99px;
+            overflow: hidden;
+          }
+          .score-fill {
+            height: 100%;
+            border-radius: 99px;
+            background: ${theme.badge};
+            box-shadow: 0 0 8px ${theme.badge};
+            transition: width 0.5s ease;
           }
           .meta {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-            font-size: 12.5px;
-            line-height: 1.45;
+            font-size: 13px;
+            line-height: 1.5;
             color: #94a3b8;
+            margin-bottom: 4px;
           }
           .actions {
             display: flex;
             gap: 8px;
-            margin-top: 12px;
+            margin-top: 14px;
           }
           .why-btn {
             flex: 1;
-            background: rgba(56, 189, 248, 0.12);
+            background: rgba(56, 189, 248, 0.10);
             border: 1px solid rgba(56, 189, 248, 0.35);
             color: #38bdf8;
-            border-radius: 8px;
-            padding: 8px 12px;
+            border-radius: 9px;
+            padding: 10px 14px;
             font-family: inherit;
-            font-size: 12.5px;
+            font-size: 13px;
             font-weight: 700;
             cursor: pointer;
             text-align: center;
             transition: background 0.15s, border-color 0.15s;
+            letter-spacing: 0.03em;
           }
           .why-btn:hover {
             background: rgba(56, 189, 248, 0.22);
@@ -530,11 +579,11 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
           }
           .details {
             display: none;
-            margin-top: 12px;
-            padding-top: 12px;
+            margin-top: 14px;
+            padding-top: 14px;
             border-top: 1px solid rgba(255, 255, 255, 0.08);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-            font-size: 12.5px;
+            font-size: 13px;
             line-height: 1.5;
             color: #e2e8f0;
           }
@@ -543,7 +592,7 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
           }
           .sig-list {
             list-style: none;
-            margin: 0 0 10px;
+            margin: 0 0 12px;
             padding: 0;
             display: grid;
             gap: 6px;
@@ -552,11 +601,11 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
             display: flex;
             justify-content: space-between;
             gap: 10px;
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            border-radius: 7px;
-            padding: 7px 10px;
-            font-size: 12px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 8px;
+            padding: 8px 12px;
+            font-size: 12.5px;
             color: #cbd5e1;
           }
           .sig-pts {
@@ -568,10 +617,10 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
           .ai-summary {
             background: rgba(56, 189, 248, 0.07);
             border: 1px solid rgba(56, 189, 248, 0.22);
-            border-radius: 8px;
-            padding: 10px 12px;
-            font-size: 12.5px;
-            line-height: 1.5;
+            border-radius: 9px;
+            padding: 12px 14px;
+            font-size: 13px;
+            line-height: 1.55;
             color: #e2e8f0;
           }
           .ai-label {
@@ -580,8 +629,8 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
             font-size: 11px;
             font-weight: 700;
             color: #38bdf8;
-            margin-bottom: 5px;
-            letter-spacing: 0.05em;
+            margin-bottom: 6px;
+            letter-spacing: 0.06em;
           }
         `;
 
@@ -604,7 +653,25 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
 
         const hostEl = document.createElement('div');
         hostEl.className = 'host';
-        hostEl.textContent = `${siteHost} · Risk ${score}/100`;
+        hostEl.textContent = siteHost;
+
+        // Score row with animated progress bar
+        const scoreRow = document.createElement('div');
+        scoreRow.className = 'score-row';
+        const scoreNum = document.createElement('span');
+        scoreNum.className = 'score-num';
+        scoreNum.textContent = `Risk ${score}/100`;
+        const scoreTrack = document.createElement('div');
+        scoreTrack.className = 'score-track';
+        const scoreFill = document.createElement('div');
+        scoreFill.className = 'score-fill';
+        scoreFill.style.width = '0%';
+        scoreTrack.appendChild(scoreFill);
+        scoreRow.append(scoreNum, scoreTrack);
+        // Animate bar after mount
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          scoreFill.style.width = `${Math.min(100, score)}%`;
+        }));
 
         const metaEl = document.createElement('div');
         metaEl.className = 'meta';
@@ -776,7 +843,7 @@ async function analyzeTab(tabId: number, includeUrlscan: boolean, includeGoogleS
   if (!response.ok) throw new Error(`Analysis API returned ${response.status}. Check the configured backend URL and retry.`);
   const data = await response.json() as BrowserSessionAnalysisResponse;
   summary.lastAnalysis = data;
-  updateBadge(tabId, data.verdict, data.risk_score);
+  updateBadge(tabId, data.verdict, data.risk_score, data.signals.some((signal) => signal.code === 'verified_canonical_domain'));
   return data;
 }
 
@@ -800,6 +867,6 @@ async function analyzeActiveLink(tabId: number, includeUrlscan: boolean, include
   const data = await response.json() as BrowserSessionAnalysisResponse;
   const summary = summaries.get(tabId) ?? getOrCreateSummary(tabId);
   summary.lastAnalysis = data;
-  updateBadge(tabId, data.verdict, data.risk_score);
+  updateBadge(tabId, data.verdict, data.risk_score, data.signals.some((signal) => signal.code === 'verified_canonical_domain'));
   return data;
 }
