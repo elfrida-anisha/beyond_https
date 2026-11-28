@@ -180,3 +180,18 @@ def test_tranco_top_50k_domain_ignores_telemetry_noise():
     assert data["risk_score"] == 0
 
 
+def test_payment_checkout_link_not_marked_safe():
+    response = client.post(
+        "/v1/analyze-link",
+        json={"url": "https://rzp.io/rzp/umsh2026"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    codes = {signal["code"] for signal in data["signals"]}
+    assert "direct_payment_link" in codes
+    assert "verified_canonical_domain" not in codes
+    assert data["verdict"] == "caution"
+    assert data["risk_score"] >= 35
+
+
+

@@ -45,7 +45,8 @@ object UrlExtractor {
     }
 
     private val shortenerHosts = setOf(
-        "bit.ly", "tinyurl.com", "t.co", "is.gd", "buff.ly", "ow.ly", "cutt.ly", "qr.me", "qrco.de", "rebrand.ly", "tiny.cc"
+        "bit.ly", "tinyurl.com", "t.co", "is.gd", "buff.ly", "ow.ly", "cutt.ly", "qr.me", "qrco.de", "rebrand.ly", "tiny.cc",
+        "rzp.io", "forms.gle", "linktr.ee"
     )
 
     fun isShortenedUrl(url: String): Boolean {

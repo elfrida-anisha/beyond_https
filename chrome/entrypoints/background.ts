@@ -396,10 +396,16 @@ async function autoAnalyzeTab(tabId: number, url: string): Promise<void> {
     const canonicalDomain = data.signals.some((signal) => signal.code === 'verified_canonical_domain');
     updateBadge(tabId, data.verdict, data.risk_score, canonicalDomain);
 
-    const { [DISMISSED_TOAST_HOSTS_KEY]: dismissedToastHosts = [] } = await chrome.storage.session.get({
-      [DISMISSED_TOAST_HOSTS_KEY]: [],
-    });
-    if (!(dismissedToastHosts as string[]).includes(host)) {
+    let dismissedToastHosts: string[] = [];
+    try {
+      const stored = await chrome.storage.session?.get({ [DISMISSED_TOAST_HOSTS_KEY]: [] });
+      if (Array.isArray(stored?.[DISMISSED_TOAST_HOSTS_KEY])) {
+        dismissedToastHosts = stored[DISMISSED_TOAST_HOSTS_KEY] as string[];
+      }
+    } catch {
+      // Ignore storage.session errors and still show the toast.
+    }
+    if (!dismissedToastHosts.includes(host)) {
       await showPageToast(tabId, host, data);
     }
   } catch {
@@ -723,7 +729,7 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
         aiBox.append(aiLabel, aiText);
         details.append(aiBox);
 
-        toast.append(top, hostEl, metaEl, actions, details);
+        toast.append(top, hostEl, scoreRow, metaEl, actions, details);
 
         let autoHideTimer: number | undefined = window.setTimeout(() => dismiss(), 6000);
         let pinned = false;
@@ -761,7 +767,11 @@ async function showPageToast(tabId: number, host: string, data: BrowserSessionAn
         });
 
         closeBtn.addEventListener('click', () => {
-          chrome.runtime.sendMessage({ type: 'DISMISS_SITE_TOAST', host: siteHost });
+          try {
+            void chrome.runtime.sendMessage({ type: 'DISMISS_SITE_TOAST', host: siteHost });
+          } catch {
+            // Ignore if extension context was invalidated.
+          }
           dismiss();
         });
 

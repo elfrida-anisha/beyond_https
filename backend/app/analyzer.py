@@ -313,6 +313,17 @@ def verify_link(url: str, host: str) -> list[Signal]:
         ))
 
     # Free hosting check for link
+    payment_link_hosts = {"rzp.io", "pages.razorpay.com", "buy.stripe.com", "paypal.me"}
+    redirect_or_form_hosts = {"bit.ly", "tinyurl.com", "t.co", "is.gd", "buff.ly", "ow.ly", "cutt.ly", "rebrand.ly", "tiny.cc", "forms.gle", "linktr.ee"}
+    is_payment_link = any(host == p or host.endswith(f".{p}") for p in payment_link_hosts)
+    is_redirect_or_form = any(host == r or host.endswith(f".{r}") for r in redirect_or_form_hosts)
+    if is_payment_link:
+        signals.append(Signal(
+            code="direct_payment_link",
+            summary="This link opens a third-party payment checkout page. Verify the recipient before paying any registration, job, or verification fee.",
+            points=35,
+        ))
+
     is_free_hosting = any(host.endswith(f".{platform}") for platform in FREE_HOSTING_PLATFORMS)
     has_auth_keyword = any(kw in host.lower() or kw in parsed.path.lower() for kw in SENSITIVE_AUTH_KEYWORDS)
     has_brand_keyword = any(brand in host.lower() for brand in BRANDS)
@@ -324,7 +335,7 @@ def verify_link(url: str, host: str) -> list[Signal]:
             points=60,
         ))
 
-    is_canonical = not is_free_hosting and is_canonical_domain(host)
+    is_canonical = not is_free_hosting and not is_payment_link and not is_redirect_or_form and is_canonical_domain(host)
     has_critical_issue = any(s.code in {"homoglyph_brand_spoofing", "possible_brand_lookalike", "brand_in_subdomain_trap"} for s in signals)
     if is_canonical and not has_critical_issue:
         signals.append(Signal(
