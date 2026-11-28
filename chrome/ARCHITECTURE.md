@@ -8,7 +8,7 @@ The user can choose a monitor scope: per-site or all supported sites. All-site m
 
 ## Chosen technology stack
 
-- **Extension:** WXT + TypeScript + React for popup/settings, targeting Chrome Manifest V3. Use Chrome `webRequest` for permitted metadata observation and `declarativeNetRequest` for rule-based blocking/redirects.
+- **Extension:** WXT + TypeScript + React for the toolbar-opened Chrome side panel/settings, targeting Chrome Manifest V3. Use Chrome `webRequest` for permitted metadata observation and `declarativeNetRequest` for rule-based blocking/redirects.
 - **Backend:** Python 3 + FastAPI + Pydantic, with versioned REST endpoints and provider adapters for urlscan.io and Google Safe Browsing, plus an optional Groq explanation layer.
 - **Data:** PostgreSQL for minimal operational data and feedback; Redis only if distributed rate limits or shared short-lived caching require it.
 - **Detection:** deterministic URL/domain/request-graph rules, threat-intelligence lookups, and a calibrated ML classifier for supporting evidence. Do not make an LLM the real-time blocking authority.
@@ -124,7 +124,7 @@ chrome/
   wxt.config.ts
   entrypoints/
     background.ts
-    popup/{index.html,main.tsx,style.css}
+    sidepanel/{index.html,main.tsx,style.css}
 backend/
   app/{main.py,schemas.py,analyzer.py}
   app/providers/urlscan.py
