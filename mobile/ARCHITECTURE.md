@@ -1,20 +1,54 @@
-# Mobile app and phishing-detection SDK architecture
+# Beyond HTTPS mobile architecture
 
-## Product shape
+## Current classification design
 
-Build an Android app first, with a reusable Kotlin SDK/API client for integration into compatible apps. The app lets a user paste or share suspicious text or a URL, reviews the exact material to be submitted, and returns an explainable risk assessment. This is an opt-in checker, not an always-on reader of SMS, email, or third-party chat apps.
+There is **no machine-learning model classifying message text today**. The mobile app uses transparent on-device phrase rules. The URL backend uses deterministic rules and optional threat-intelligence providers. Groq is an optional explanation layer for URL evidence only; it does not decide the verdict, change the score, or receive the shared message body.
+
+```mermaid
+flowchart TD
+  Input[User shares or pastes text] --> Local[On-device phrase rules]
+  Input --> Extract[Bounded URL extraction]
+  Local --> TextHints[Wording hints, no message verdict]
+  Extract --> Choose[User selects a URL]
+  Choose --> Redact[Strip query values by default]
+  Redact --> API[POST /v1/analyze-link]
+  API --> Rules[Deterministic URL and domain rules]
+  API --> Feeds[Opt-in reputation lookups]
+  Rules --> Score[Weighted evidence aggregation]
+  Feeds --> Score
+  Score --> Explain[Optional Groq explanation]
+  Score --> Result[Verdict, confidence, evidence]
+  Explain --> Result
+```
+
+### What happens today
+
+- **Message text:** `MessageRules` looks for a small set of urgency, credential, payment, and prize phrases. It returns named clues for the UI; it does not calculate a malicious probability or call a model. No match means only “no known phrase matched,” not “safe.”
+- **URL:** the API checks deterministic URL/domain indicators, then optionally calls urlscan.io, Google Safe Browsing, RDAP domain age, and the configured url.vet service. The user enables optional providers. Provider failures are shown as source statuses, not safe results.
+- **Verdict:** `aggregate_findings` adds rule points and maps the score to low/caution/high; no findings produce `unknown`. A low verdict is not a safety guarantee.
+- **Groq:** when requested, the backend sends the host and collected signals/source statuses to Groq for a short explanation. It does not send the raw message, and the generated text cannot alter the score or verdict.
+
+## Proposed message-model extension
+
+If we want actual message classification, add a separate `POST /v1/analyze-message` endpoint. Do not silently add message text to the URL endpoint. The app should show the exact text and ask separately before sending it. Redact likely phone numbers, email addresses, and one-time codes where possible; disclose that an external service will process the remaining text.
+
+Prefer a compact, evaluated **text classifier** for categories such as credential theft, payment scam, impersonation, delivery scam, and benign/uncertain. It should return calibrated scores, category, model version, and abstain when confidence is weak. Keep deterministic clues as readable evidence. Combine message-model output with the URL result as two separately labeled evidence groups; use explicit thresholds and an `unknown` outcome. Never let a general-purpose generative model independently pronounce a message safe or malicious.
+
+Before deployment, benchmark a small multilingual model against a reviewed, representative dataset that includes noisy messages and regional language/code-switching. Compare it with the existing rules and measure false positives and false negatives by category and language. Until that evaluation and endpoint exist, the app must call its text feature **local wording clues**, not AI phishing detection.
+
+An on-device model is a possible later choice if offline operation and keeping text local are priorities. It adds model size, update, device-performance, and evaluation work. The current rule-only local pass is fast and private; keep it as a transparent baseline even if a model is added.
 
 ## Components
 
 ```mermaid
 flowchart LR
   Share[Android Sharesheet / paste] --> App[Compose app]
-  App --> Review[Review and redact screen]
-  Review --> SDK[Kotlin SDK: validation, URL extraction, API client]
-  SDK --> Rules[On-device checks and cache]
+  App --> Review[Review shared text and select link]
+  Review --> Rules[On-device wording clues and URL extraction]
+  Rules --> SDK[Kotlin API client, selected URL only]
   SDK --> API[FastAPI analysis API]
-  API --> Analyze[Message + URL analysis]
-  Analyze --> Intel[Optional threat-intelligence feeds]
+  API --> Analyze[Deterministic URL analysis]
+  Analyze --> Intel[User-enabled threat-intelligence feeds]
   API --> SDK
   SDK --> Result[Risk, evidence, recommendation]
   Result --> App
@@ -22,37 +56,37 @@ flowchart LR
 
 ## Mobile components
 
-- **Android app (Kotlin + Jetpack Compose):** home/paste flow, Android Sharesheet target for shared text/URLs, review-and-consent screen, result details, and local history that users can clear.
-- **Kotlin SDK:** a small integration surface such as `analyzeSharedContent(text)` returning a typed result. It validates size, extracts URLs, applies inexpensive local checks, calls the shared API, and maps failures to explicit `unknown` results.
-- **On-device processing:** normalize URLs, remove tracking parameters for lookup where possible, detect simple urgency/payment/credential language, and cache verdicts briefly. Keep raw message text in memory only and discard it after analysis unless the user explicitly saves it locally.
-- **Backend API:** same versioned threat-analysis service used by the extension. Analyze extracted URLs and message indicators; return evidence codes and plain-language explanations, not an opaque AI score alone.
+- **Android app (Kotlin + Jetpack Compose):** paste/share flow, review of extracted URLs, optional provider switches, explainable result details, and local history the user can clear.
+- **On-device processing:** detect a small set of urgency, credential, payment, and prize phrases. These are clues with false positives, not a malware verdict. Raw text stays in the visible editor and app memory until the user clears it or closes the app; it is neither sent nor saved. URLs are selected individually; query values are removed before submission by default.
+- **Kotlin API client:** submits one explicitly selected URL to `POST /v1/analyze-link`, asks for only the user-enabled optional checks, and maps transport failures to a visible unavailable state.
+- **Backend API:** same versioned URL and browser-session analysis service used by the extension. It currently does not accept message text. It returns deterministic evidence, provider statuses, and a score; optional Groq only explains URL findings.
 
 ## User flow and data handling
 
-1. User taps **Share** in a messaging/mail app and selects the checker, or pastes text into the app.
-2. The app displays the exact text and links that will be checked. Let the user remove private details or cancel.
-3. On confirmation, the SDK applies size limits and local checks, then sends only the confirmed URL over HTTPS using `POST /v1/analyze-link`. Message-text analysis is a future API feature and must be a separate, explicit consent choice.
-4. The backend combines deterministic rules, reputation feeds, domain analysis, and optional ML. It returns risk, confidence, evidence, and recommended next steps.
-5. The app explains the result and provides actions such as copy/report. Do not open a link automatically.
+1. User shares selected text from a messaging/mail app or pastes it into Beyond HTTPS.
+2. Local wording clues appear immediately. The app lists extracted URLs and lets the user choose one to assess.
+3. The user sees that only the selected URL is sent. Query values stay excluded unless they opt in. The message body is not sent to the current API.
+4. The backend combines deterministic rules and explicitly selected reputation checks. It returns risk, confidence, evidence, and recommended next steps.
+5. The app explains the result. It never opens a link automatically. Saving a result is opt-in and stores a query-redacted URL only.
 
 ## Platform constraints
 
-- Android Sharesheet gives the app only content another app explicitly shares; it does not grant general access to private conversations.
-- Do not request SMS, notification-listener, accessibility, or mail-account permissions for the opt-in share flow. These permissions are unnecessary for user-shared content and would increase privacy risk.
+- Android Sharesheet and selected-text actions provide only content another app explicitly shares; they do not grant general access to private conversations.
+- Do not request SMS, notification-listener, accessibility, or mail-account permissions for this opt-in flow. They are unnecessary and would increase privacy risk.
 - iOS can support a companion app and Share Extension for user-selected content, but it needs a separate Swift implementation and extension-specific memory/network constraints. The Kotlin SDK does not run on iOS; share the API contract and test vectors across platforms instead.
-- A mobile library cannot be embedded into WhatsApp, Gmail, or another third-party app without that app developer's cooperation. A user-facing checker app can still accept content through the OS share flow.
+- A mobile library cannot be embedded into WhatsApp, Gmail, or another third-party app without that app developer's cooperation. A user-facing checker can still accept content through the OS share flow.
 
 ## API contract
 
-Use versioned endpoints with bounded payloads. `POST /v1/analyze-link` accepts a single explicit HTTP/HTTPS URL and provider opt-ins; `POST /v1/analyze-browser-session` accepts the browser's aggregated request metadata. Both return the same verdict schema. Message-text analysis is not implemented by these endpoints. Treat network errors and insufficient evidence as `unknown`; do not label them safe.
+`POST /v1/analyze-link` accepts one absolute HTTP/HTTPS URL and provider opt-ins. `POST /v1/analyze-browser-session` accepts aggregated browser request metadata. Message phrase checks are local-only in the Android app for now. A future message endpoint requires separate explicit consent and must return model version, calibrated category scores, and an abstain/unknown state. Treat network errors and insufficient evidence as `unknown`; do not label them safe.
 
 ## Security and privacy
 
-- Use Android Keystore-backed storage for any refresh credential. Keep server/feed secrets only on the backend.
-- Do not persist or log submitted text on device or server by default. If users save results, store them locally with a delete-all control and no message body.
-- Scrub email addresses, phone numbers, URL query values, and message text from diagnostic logs and crash reports.
-- Set TLS-only networking, API timeouts, request-size limits, rate limits, and an explicit retention policy. Avoid third-party analytics that capture screen contents or pasted text.
-- Clearly state that a low-risk result is not a guarantee and that TLS/HTTPS does not establish that a site or sender is legitimate.
+- Keep provider/API secrets on the backend; never package them in the app.
+- Do not persist or log submitted text on device or server by default. Saved results contain no message body and redact URL query values.
+- Scrub email addresses, phone numbers, URL query values, and message text from diagnostics and crash reports.
+- Use TLS-only networking, API timeouts, request-size limits, rate limits, and an explicit retention policy. Avoid analytics that capture screen contents or pasted text.
+- A low-risk result and a valid TLS certificate do not establish that a site or sender is legitimate.
 
 ## Suggested folder layout
 
@@ -68,4 +102,4 @@ mobile/
 
 ## Implementation scope
 
-The complete mobile product includes the Android app, share flow, Kotlin SDK and partner sample, plus an iOS app/share extension implemented in Swift against the shared API contract. Both platforms provide URL-only and explicit message-text analysis, redaction controls, explainable results, and user-controlled local history.
+The Android app currently implements share/paste, local wording clues, URL assessment, and local optional history. A calibrated message model/API and the iOS Share Extension are future work, not existing capabilities.

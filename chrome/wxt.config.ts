@@ -8,10 +8,24 @@ export default defineConfig({
     return {
     name: 'Beyond HTTPS',
     description: 'Explainable phishing and suspicious-request protection.',
-    permissions: ['storage', 'activeTab'],
-    optional_permissions: ['webRequest', 'scripting', 'declarativeNetRequestWithHostAccess'],
-    optional_host_permissions: ['http://*/*', 'https://*/*'],
-    host_permissions: [`${apiOrigin}/*`],
+    permissions: ['storage', 'activeTab', 'webRequest', 'scripting', 'declarativeNetRequestWithHostAccess'],
+    host_permissions: [`${apiOrigin}/*`, 'http://*/*', 'https://*/*'],
+    icons: {
+      16: 'icons/icon-16.png',
+      32: 'icons/icon-32.png',
+      48: 'icons/icon-48.png',
+      128: 'icons/icon-128.png',
+    },
+    action: {
+      default_title: 'Beyond HTTPS',
+      default_popup: 'popup.html',
+      default_icon: {
+        16: 'icons/icon-16.png',
+        32: 'icons/icon-32.png',
+        48: 'icons/icon-48.png',
+        128: 'icons/icon-128.png',
+      },
+    },
     };
   },
 });

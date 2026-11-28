@@ -13,3 +13,6 @@ __pycache__/
 urlvet/
 urlvet-src/
 urlvet-wsl/
+mobile/.gradle/
+mobile/**/build/
+mobile/local.properties

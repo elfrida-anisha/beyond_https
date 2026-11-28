@@ -15,15 +15,23 @@ interface TabSummary {
   redirects: Array<{ from_host: string; to_host: string }>;
 }
 
+function renderBoldSegments(text: string): React.ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, idx) =>
+    part.startsWith('**') && part.endsWith('**')
+      ? <strong key={idx}>{part.slice(2, -2)}</strong>
+      : <React.Fragment key={idx}>{part}</React.Fragment>,
+  );
+}
+
 function Popup() {
   const [status, setStatus] = useState<MonitorStatus>({ monitoring: false, hasSiteAccess: false });
   const [summary, setSummary] = useState<TabSummary>({ requestCount: 0, domains: {}, crossHostPostCount: 0, redirects: [] });
   const [analysis, setAnalysis] = useState<BrowserSessionAnalysisResponse | null>(null);
-  const [includeUrlscan, setIncludeUrlscan] = useState(false);
-  const [includeGoogleSafeBrowsing, setIncludeGoogleSafeBrowsing] = useState(false);
-  const [includeDomainAge, setIncludeDomainAge] = useState(false);
-  const [includeUrlvet, setIncludeUrlvet] = useState(false);
-  const [includeGroqExplanation, setIncludeGroqExplanation] = useState(false);
+  const [includeUrlscan, setIncludeUrlscan] = useState(true);
+  const [includeGoogleSafeBrowsing, setIncludeGoogleSafeBrowsing] = useState(true);
+  const [includeDomainAge, setIncludeDomainAge] = useState(true);
+  const [includeUrlvet, setIncludeUrlvet] = useState(true);
+  const [includeGroqExplanation, setIncludeGroqExplanation] = useState(true);
   const [busy, setBusy] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
@@ -34,13 +42,30 @@ function Popup() {
   async function refresh() {
     const current = await chrome.runtime.sendMessage({ type: 'GET_MONITOR_STATUS' }) as MonitorStatus;
     setStatus(current);
-    const syncSettings = await chrome.storage.local.get(['dashboardSyncEnabled', 'historySyncKey']);
-    setDashboardSyncEnabled(syncSettings.dashboardSyncEnabled === true);
-    setHistorySyncKey(typeof syncSettings.historySyncKey === 'string' ? syncSettings.historySyncKey : '');
+    const stored = await chrome.storage.local.get({
+      dashboardSyncEnabled: false,
+      historySyncKey: '',
+      includeUrlscan: true,
+      includeGoogleSafeBrowsing: true,
+      includeDomainAge: true,
+      includeUrlvet: true,
+      includeGroqExplanation: true,
+    });
+    setDashboardSyncEnabled(stored.dashboardSyncEnabled === true);
+    setHistorySyncKey(typeof stored.historySyncKey === 'string' ? stored.historySyncKey : '');
+    setIncludeUrlscan(stored.includeUrlscan === true);
+    setIncludeGoogleSafeBrowsing(stored.includeGoogleSafeBrowsing === true);
+    setIncludeDomainAge(stored.includeDomainAge === true);
+    setIncludeUrlvet(stored.includeUrlvet === true);
+    setIncludeGroqExplanation(stored.includeGroqExplanation === true);
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab?.id !== undefined) {
       const currentSummary = await chrome.runtime.sendMessage({ type: 'GET_TAB_SUMMARY', tabId: tab.id }) as TabSummary;
       setSummary(currentSummary);
+      const cachedAnalysis = await chrome.runtime.sendMessage({ type: 'GET_TAB_ANALYSIS', tabId: tab.id }) as BrowserSessionAnalysisResponse | null;
+      if (cachedAnalysis) {
+        setAnalysis(cachedAnalysis);
+      }
     }
   }
 
@@ -213,23 +238,23 @@ function Popup() {
           {analyzing ? 'Analyzing request pattern...' : 'Analyze observed requests and forms'}
         </button>}
         <label className="external-check">
-          <input type="checkbox" checked={includeUrlscan} onChange={(event) => setIncludeUrlscan(event.target.checked)} />
+          <input type="checkbox" checked={includeUrlscan} onChange={(event) => { const v = event.target.checked; setIncludeUrlscan(v); void chrome.storage.local.set({ includeUrlscan: v }); }} />
           <span>Also check recent urlscan.io reports</span>
         </label>
         <label className="external-check">
-          <input type="checkbox" checked={includeGoogleSafeBrowsing} onChange={(event) => setIncludeGoogleSafeBrowsing(event.target.checked)} />
+          <input type="checkbox" checked={includeGoogleSafeBrowsing} onChange={(event) => { const v = event.target.checked; setIncludeGoogleSafeBrowsing(v); void chrome.storage.local.set({ includeGoogleSafeBrowsing: v }); }} />
           <span>Check Google Safe Browsing</span>
         </label>
         <label className="external-check">
-          <input type="checkbox" checked={includeDomainAge} onChange={(event) => setIncludeDomainAge(event.target.checked)} />
+          <input type="checkbox" checked={includeDomainAge} onChange={(event) => { const v = event.target.checked; setIncludeDomainAge(v); void chrome.storage.local.set({ includeDomainAge: v }); }} />
           <span>Check domain registration age (RDAP)</span>
         </label>
         <label className="external-check">
-          <input type="checkbox" checked={includeUrlvet} onChange={(event) => setIncludeUrlvet(event.target.checked)} />
+          <input type="checkbox" checked={includeUrlvet} onChange={(event) => { const v = event.target.checked; setIncludeUrlvet(v); void chrome.storage.local.set({ includeUrlvet: v }); }} />
           <span>Analyze with my self-hosted url.vet</span>
         </label>
         <label className="external-check">
-          <input type="checkbox" checked={includeGroqExplanation} onChange={(event) => setIncludeGroqExplanation(event.target.checked)} />
+          <input type="checkbox" checked={includeGroqExplanation} onChange={(event) => { const v = event.target.checked; setIncludeGroqExplanation(v); void chrome.storage.local.set({ includeGroqExplanation: v }); }} />
           <span>Explain the evidence with Groq AI</span>
         </label>
         {(includeUrlscan || includeGoogleSafeBrowsing || includeDomainAge || includeUrlvet || includeGroqExplanation) && <p className="privacy-note external-note">Checking the exact link sends its full URL, including path and query, to this backend. Google and url.vet receive the full URL when selected; url.vet may fetch the page during its live scan. urlscan and RDAP receive the hostname. Groq receives the hostname and findings only. These checks are optional.</p>}
@@ -238,10 +263,35 @@ function Popup() {
       {analysis && <section className={`result result-${analysis.verdict}`}>
         <div className="section-title"><h2>Assessment</h2><span>{analysis.verdict.toUpperCase()}</span></div>
         <p className="score">Risk score {analysis.risk_score}/100 - {analysis.confidence} confidence</p>
-        {analysis.signals.length > 0 ? <ul className="signals">{analysis.signals.map((signal) => <li key={signal.code}><span>{signal.summary}</span><b>+{signal.points}</b></li>)}</ul> : <p className="empty">No rule matched this request pattern. That is not a guarantee that the page is safe.</p>}
-        {analysis.sources.map((source) => <p className="source" key={source.name}>{source.name}: {source.status}{source.detail ? ` - ${source.detail}` : ''}</p>)}
-        {analysis.ai_explanation && <p className="recommendation"><strong>AI explanation:</strong> {analysis.ai_explanation}</p>}
+        {analysis.signals.length > 0 ? <ul className="signals">{analysis.signals.map((signal) => <li key={signal.code}><span>{signal.summary}</span><b>{signal.points > 0 ? `+${signal.points}` : signal.points}</b></li>)}</ul> : <p className="empty">No rule matched this request pattern. That is not a guarantee that the page is safe.</p>}
+        <div className="sources-list">
+          {analysis.sources.map((source) => (
+            <p className="source" key={source.name}>
+              <span>{source.name}: </span>
+              <span className="source-status">{source.status}</span>
+              {source.detail ? ` — ${source.detail}` : ''}
+            </p>
+          ))}
+        </div>
+        {analysis.ai_explanation && <div className="ai-box"><strong>AI explanation:</strong> {renderBoldSegments(analysis.ai_explanation)}</div>}
         <p className="recommendation">{analysis.recommendation}</p>
+        {analysis.verdict === 'high' && (
+          <button
+            className="secondary"
+            style={{ marginTop: '10px', background: '#451a1a', color: '#fca5a5', borderColor: '#7f1d1d' }}
+            onClick={async () => {
+              const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+              const targetUrl = tab?.url || '';
+              const signalSummaries = analysis.signals.map((s) => s.summary);
+              const warningUrl = chrome.runtime.getURL(
+                `warning.html?url=${encodeURIComponent(targetUrl)}&score=${analysis.risk_score}&signals=${encodeURIComponent(JSON.stringify(signalSummaries))}`
+              );
+              await chrome.tabs.create({ url: warningUrl });
+            }}
+          >
+            Open Full Warning Interstitial
+          </button>
+        )}
       </section>}
 
       <footer>Metadata is kept temporarily in this browser session.</footer>

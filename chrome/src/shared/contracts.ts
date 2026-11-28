@@ -13,6 +13,7 @@ export interface PageFormMetadata {
   form_count: number;
   password_form_count: number;
   cross_host_password_form_count: number;
+  bitb_detected?: boolean;
 }
 
 export interface BrowserSessionAnalysisRequest {

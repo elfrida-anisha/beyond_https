@@ -101,3 +101,82 @@ def test_urlvet_risk_contributes_evidence_only_when_opted_in(monkeypatch):
     assert data["verdict"] == "high"
     assert {item["code"] for item in data["signals"]} == {"urlvet_risk_assessment"}
     assert next(source for source in data["sources"] if source["name"] == "Self-hosted url.vet")["status"] == "checked"
+
+
+def test_free_hosting_credential_trap_detected():
+    response = client.post("/v1/analyze-link", json={"url": "https://paypal-verify.firebaseapp.com/login"})
+    assert response.status_code == 200
+    data = response.json()
+    codes = {signal["code"] for signal in data["signals"]}
+    assert "free_host_credential_trap" in codes
+    assert data["verdict"] in {"caution", "high"}
+
+
+def test_homoglyph_brand_spoofing_detected():
+    # IDN label for Cyrillic 'о' in google: xn--ggle-55da (gооgle)
+    response = client.post("/v1/analyze-link", json={"url": "https://xn--ggle-55da.com/"})
+    assert response.status_code == 200
+    data = response.json()
+    codes = {signal["code"] for signal in data["signals"]}
+    assert "homoglyph_brand_spoofing" in codes
+
+
+def test_browser_in_browser_and_reverse_proxy_mitm_in_session():
+    response = client.post(
+        "/v1/analyze-browser-session",
+        json={
+            "top_level_host": "attacker-auth-portal.com",
+            "domains": [
+                {"host": "login.microsoftonline.com", "request_count": 5, "resource_types": ["script", "xmlhttprequest"]},
+                {"host": "attacker-auth-portal.com", "request_count": 10, "resource_types": ["main_frame"]}
+            ],
+            "cross_host_post_count": 1,
+            "redirects": [],
+            "page_forms": {
+                "form_count": 1,
+                "password_form_count": 1,
+                "cross_host_password_form_count": 0,
+                "bitb_detected": True
+            }
+        }
+    )
+    assert response.status_code == 200
+    data = response.json()
+    codes = {signal["code"] for signal in data["signals"]}
+    assert "browser_in_browser_detected" in codes
+    assert "reverse_proxy_mitm_indicator" in codes
+    assert data["verdict"] == "high"
+
+
+def test_canonical_domain_yields_verified_low_verdict():
+    response = client.post("/v1/analyze-link", json={"url": "https://github.com/torvalds/linux"})
+    assert response.status_code == 200
+    data = response.json()
+    codes = {signal["code"] for signal in data["signals"]}
+    assert "verified_canonical_domain" in codes
+    assert data["verdict"] == "low"
+    assert data["confidence"] == "high"
+    assert data["risk_score"] == 0
+
+
+def test_tranco_top_50k_domain_ignores_telemetry_noise():
+    response = client.post(
+        "/v1/analyze-browser-session",
+        json={
+            "top_level_host": "excalidraw.com",
+            "domains": [{"host": f"cdn{i}.example.org", "request_count": 1, "resource_types": ["script"]} for i in range(16)],
+            "cross_host_post_count": 2,
+            "redirects": [],
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    codes = {signal["code"] for signal in data["signals"]}
+    assert "verified_canonical_domain" in codes
+    assert "cross_host_post" not in codes
+    assert "many_external_hosts" not in codes
+    assert data["verdict"] == "low"
+    assert data["confidence"] == "high"
+    assert data["risk_score"] == 0
+
+

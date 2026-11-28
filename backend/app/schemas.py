@@ -58,6 +58,7 @@ class PageFormMetadata(StrictModel):
     form_count: int = Field(default=0, ge=0, le=100)
     password_form_count: int = Field(default=0, ge=0, le=100)
     cross_host_password_form_count: int = Field(default=0, ge=0, le=100)
+    bitb_detected: bool = Field(default=False)
 
 
 class BrowserSessionRequest(StrictModel):
