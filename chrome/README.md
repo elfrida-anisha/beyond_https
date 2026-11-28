@@ -29,7 +29,7 @@ chrome/.output/chrome-mv3/manifest.json
    C:\Users\prajw\Documents\beyond_git\chrome\.output\chrome-mv3
    ```
    *(Do NOT select the `chrome/` root folder, select `chrome/.output/chrome-mv3` where `manifest.json` lives)*.
-6. Click the **Beyond HTTPS** toolbar icon to open its Chrome side panel. Chrome requires this click; extensions cannot force the native side panel open on every page load.
+6. The extension **Beyond HTTPS** will appear with its icons and popup.
 
 ## Development Mode
 

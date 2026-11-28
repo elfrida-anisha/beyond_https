@@ -33,10 +33,10 @@ flowchart TD
 
   N --> O[Extension updates badge and shows a dismissible page toast; scores 35+ use red styling]
   O --> P[Keep page open; closing the toast suppresses it for this host during the browser session]
-  N --> S[Side panel displays signals, sources, score, and recommendation when opened by the user]
-  S --> Q[User can open the warning interstitial from the side panel for a high-risk result]
+  N --> S[Popup displays signals, sources, score, and recommendation]
+  S --> Q[User can open the warning interstitial from the popup for a high-risk result]
 
-  T[User enters URL in side panel] --> U[POST /v1/analyze-link]
+  T[User enters URL in popup] --> U[POST /v1/analyze-link]
   U --> H
 ```
 
@@ -46,5 +46,5 @@ flowchart TD
 - The URL entered by the user is submitted to the backend for link analysis. Optional external providers run only when enabled.
 - Groq receives the host, collected findings, and provider statuses to explain them. It does not choose the verdict or change the score.
 - A canonical-domain match is supporting reputation evidence, not proof that a page is safe. High-risk signals can still override it.
-- Red styling begins at 35 points as an elevated-risk visual cue. Automatic browsing shows a toast and does not redirect the current tab; users can open the warning interstitial from the extension side panel for a high-risk result.
+- Red styling begins at 35 points as an elevated-risk visual cue. Automatic browsing shows a toast and does not redirect the current tab; users can open the warning interstitial from the extension popup for a high-risk result.
 - Network failures or missing evidence should be presented as unavailable or unknown, never as proof of safety.

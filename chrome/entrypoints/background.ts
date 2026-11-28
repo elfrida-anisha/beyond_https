@@ -216,7 +216,6 @@ async function refreshMonitoring(): Promise<void> {
 }
 
 export default defineBackground(() => {
-  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
   void refreshMonitoring();
   chrome.permissions.onAdded.addListener(() => void refreshMonitoring());
   chrome.permissions.onRemoved.addListener(() => void refreshMonitoring());
